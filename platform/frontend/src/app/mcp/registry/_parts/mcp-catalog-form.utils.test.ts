@@ -1,12 +1,99 @@
 import type { McpCatalogFormValues } from "./mcp-catalog-form.types";
 import {
   buildCloneFormValues,
+  parseLocalConfigArguments,
   transformCatalogItemToFormValues,
   transformExternalCatalogToFormValues,
   transformFormToApiData,
 } from "./mcp-catalog-form.utils";
 
+describe("parseLocalConfigArguments", () => {
+  it("parses JSON string arrays", () => {
+    const result = parseLocalConfigArguments(`[
+  "-y",
+  "@modelcontextprotocol/server-filesystem"
+]`);
+
+    expect(result).toMatchObject({
+      arguments: ["-y", "@modelcontextprotocol/server-filesystem"],
+      source: "json",
+      jsonStatus: "valid",
+    });
+    expect(result.message).toContain("2 arguments");
+  });
+
+  it("keeps multiline text as one argument per line", () => {
+    const result = parseLocalConfigArguments(`/path/to/server.js
+--verbose`);
+
+    expect(result).toMatchObject({
+      arguments: ["/path/to/server.js", "--verbose"],
+      source: "multiline",
+      jsonStatus: "not-json",
+    });
+  });
+
+  it("parses existing single-line space-separated input", () => {
+    const result = parseLocalConfigArguments(
+      "-y @modelcontextprotocol/server-filesystem --root /tmp",
+    );
+
+    expect(result).toMatchObject({
+      arguments: [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "--root",
+        "/tmp",
+      ],
+      source: "single-line",
+      jsonStatus: "not-json",
+    });
+  });
+
+  it("falls back to text parsing when JSON is malformed", () => {
+    const result = parseLocalConfigArguments(`[
+  "-y",
+  "@modelcontextprotocol/server-filesystem",
+]`);
+
+    expect(result).toMatchObject({
+      arguments: [
+        "[",
+        '"-y",',
+        '"@modelcontextprotocol/server-filesystem",',
+        "]",
+      ],
+      source: "multiline",
+      jsonStatus: "invalid",
+    });
+    expect(result.message).toContain("JSON could not be parsed");
+  });
+});
+
 describe("transformFormToApiData", () => {
+  it("submits JSON array arguments as API arguments", () => {
+    const values = buildLocalArgumentsFormValues(`[
+  "-y",
+  "@modelcontextprotocol/server-filesystem"
+]`);
+
+    expect(transformFormToApiData(values).localConfig?.arguments).toEqual([
+      "-y",
+      "@modelcontextprotocol/server-filesystem",
+    ]);
+  });
+
+  it("submits single-line arguments as separate API arguments", () => {
+    const values = buildLocalArgumentsFormValues(
+      "-y @modelcontextprotocol/server-filesystem",
+    );
+
+    expect(transformFormToApiData(values).localConfig?.arguments).toEqual([
+      "-y",
+      "@modelcontextprotocol/server-filesystem",
+    ]);
+  });
+
   it("maps custom auth and additional headers into userConfig", () => {
     const values: McpCatalogFormValues = {
       name: "Header MCP",
@@ -893,6 +980,45 @@ describe("transformFormToApiData", () => {
     });
   });
 });
+
+function buildLocalArgumentsFormValues(
+  argumentsInput: string,
+): McpCatalogFormValues {
+  return {
+    name: "local-args-mcp",
+    description: "",
+    icon: null,
+    serverType: "local",
+    serverUrl: "",
+    authMethod: "none",
+    includeBearerPrefix: true,
+    authHeaderName: "",
+    additionalHeaders: [],
+    oauthConfig: undefined,
+    enterpriseManagedConfig: null,
+    localConfig: {
+      command: "npx",
+      arguments: argumentsInput,
+      environment: [],
+      envFrom: [],
+      dockerImage: "",
+      transportType: "stdio",
+      httpPort: "",
+      httpPath: "",
+      serviceAccount: "",
+      imagePullSecrets: [],
+    },
+    deploymentSpecYaml: "",
+    originalDeploymentSpecYaml: "",
+    oauthClientSecretVaultPath: "",
+    oauthClientSecretVaultKey: "",
+    localConfigVaultPath: "",
+    localConfigVaultKey: "",
+    labels: [],
+    scope: "personal",
+    teams: [],
+  };
+}
 
 describe("transformFormToApiData - secret env var preservation", () => {
   type LocalEnvironment = NonNullable<

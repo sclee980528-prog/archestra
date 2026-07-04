@@ -20,6 +20,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCreateMcpServerInstallationRequest } from "@/lib/mcp/mcp-server-installation-request.query";
+import { parseLocalConfigArguments } from "./mcp-catalog-form.utils";
 
 const customServerRequestSchema = z
   .object({
@@ -119,10 +121,7 @@ export function CustomServerRequestDialog({
             serverType: "local" as const,
             localConfig: {
               command: values.command,
-              arguments: values.arguments
-                .split("\n")
-                .map((arg) => arg.trim())
-                .filter((arg) => arg.length > 0),
+              arguments: parseLocalConfigArguments(values.arguments).arguments,
               environment:
                 values.environment.length > 0 ? values.environment : undefined,
             },
@@ -274,19 +273,33 @@ export function CustomServerRequestDialog({
                   <FormField
                     control={form.control}
                     name="arguments"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Arguments (one per line)</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            placeholder={`/path/to/server.js\n--verbose`}
-                            rows={3}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+                    render={({ field }) => {
+                      const argumentsParseResult = parseLocalConfigArguments(
+                        field.value,
+                      );
+                      return (
+                        <FormItem>
+                          <FormLabel>Arguments</FormLabel>
+                          <FormControl>
+                            <Textarea
+                              placeholder={`-y @modelcontextprotocol/server-filesystem\n\n[\n  "-y",\n  "@modelcontextprotocol/server-filesystem"\n]`}
+                              rows={6}
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormDescription
+                            className={
+                              argumentsParseResult.jsonStatus === "invalid"
+                                ? "text-destructive"
+                                : undefined
+                            }
+                          >
+                            {argumentsParseResult.message}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }}
                   />
                   <EnvironmentVariablesFormField
                     fields={fields}

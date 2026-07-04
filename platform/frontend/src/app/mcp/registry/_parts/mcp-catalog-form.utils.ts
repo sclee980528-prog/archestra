@@ -12,6 +12,60 @@ import type { McpCatalogFormValues } from "./mcp-catalog-form.types";
 type McpCatalogApiData =
   archestraApiTypes.CreateInternalMcpCatalogItemData["body"];
 
+export type LocalConfigArgumentsParseResult = {
+  arguments: string[];
+  source: "empty" | "json" | "single-line" | "multiline";
+  jsonStatus: "not-json" | "valid" | "invalid";
+  message: string;
+};
+
+export function parseLocalConfigArguments(
+  input: string | undefined,
+): LocalConfigArgumentsParseResult {
+  const value = input ?? "";
+  const trimmed = value.trim();
+
+  if (!trimmed) {
+    return {
+      arguments: [],
+      source: "empty",
+      jsonStatus: "not-json",
+      message: "No arguments.",
+    };
+  }
+
+  if (trimmed.startsWith("[")) {
+    const parsedJsonArguments = parseJsonArguments(trimmed);
+    if (parsedJsonArguments.ok) {
+      return {
+        arguments: parsedJsonArguments.arguments,
+        source: "json",
+        jsonStatus: "valid",
+        message: `JSON array detected: ${formatArgumentCount(parsedJsonArguments.arguments.length)}.`,
+      };
+    }
+
+    const fallback = parseTextArguments(value);
+    return {
+      arguments: fallback.arguments,
+      source: fallback.source,
+      jsonStatus: "invalid",
+      message: `${parsedJsonArguments.error} Saving with the standard text parser: ${formatArgumentCount(fallback.arguments.length)}.`,
+    };
+  }
+
+  const parsedTextArguments = parseTextArguments(value);
+  return {
+    arguments: parsedTextArguments.arguments,
+    source: parsedTextArguments.source,
+    jsonStatus: "not-json",
+    message:
+      parsedTextArguments.source === "single-line"
+        ? `Single-line arguments detected: ${formatArgumentCount(parsedTextArguments.arguments.length)}.`
+        : `Line-separated arguments detected: ${formatArgumentCount(parsedTextArguments.arguments.length)}.`,
+  };
+}
+
 // Transform function to convert form values to API format
 export function transformFormToApiData(
   values: McpCatalogFormValues,
@@ -34,13 +88,9 @@ export function transformFormToApiData(
 
   // Handle local configuration
   if (values.serverType === "local" && values.localConfig) {
-    // Parse arguments string into array
-    const argumentsArray = values.localConfig.arguments
-      ? values.localConfig.arguments
-          .split("\n")
-          .map((arg) => arg.trim())
-          .filter((arg) => arg.length > 0)
-      : [];
+    const argumentsArray = parseLocalConfigArguments(
+      values.localConfig.arguments,
+    ).arguments;
 
     data.localConfig = {
       command: values.localConfig.command || undefined,
@@ -961,6 +1011,110 @@ function getOAuthGrantType(
     "client_credentials"
     ? "client_credentials"
     : "authorization_code";
+}
+
+function parseJsonArguments(
+  trimmedInput: string,
+): { ok: true; arguments: string[] } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(trimmedInput);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === "string")
+    ) {
+      return { ok: true, arguments: parsed };
+    }
+
+    return {
+      ok: false,
+      error: "JSON must be an array of strings.",
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "JSON could not be parsed.",
+    };
+  }
+}
+
+function parseTextArguments(input: string): {
+  arguments: string[];
+  source: "single-line" | "multiline";
+} {
+  const lines = input
+    .split(/\r?\n/)
+    .map((arg) => arg.trim())
+    .filter((arg) => arg.length > 0);
+
+  if (lines.length <= 1) {
+    return {
+      arguments: parseSingleLineArguments(lines[0] ?? ""),
+      source: "single-line",
+    };
+  }
+
+  return {
+    arguments: lines,
+    source: "multiline",
+  };
+}
+
+function parseSingleLineArguments(line: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  let escaping = false;
+
+  for (const char of line) {
+    if (escaping) {
+      current += char;
+      escaping = false;
+      continue;
+    }
+
+    if (char === "\\" && quote !== "'") {
+      escaping = true;
+      continue;
+    }
+
+    if (quote) {
+      if (char === quote) {
+        quote = null;
+      } else {
+        current += char;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+
+    if (/\s/.test(char)) {
+      if (current.length > 0) {
+        args.push(current);
+        current = "";
+      }
+      continue;
+    }
+
+    current += char;
+  }
+
+  if (escaping) {
+    current += "\\";
+  }
+
+  if (current.length > 0) {
+    args.push(current);
+  }
+
+  return args;
+}
+
+function formatArgumentCount(count: number): string {
+  return `${count} ${count === 1 ? "argument" : "arguments"}`;
 }
 
 /**

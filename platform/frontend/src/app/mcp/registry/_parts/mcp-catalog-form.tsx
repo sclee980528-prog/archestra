@@ -101,6 +101,7 @@ import {
   type McpCatalogFormValues,
 } from "./mcp-catalog-form.types";
 import {
+  parseLocalConfigArguments,
   transformCatalogItemToFormValues,
   transformFormToApiData,
 } from "./mcp-catalog-form.utils";
@@ -1294,22 +1295,36 @@ export function McpCatalogForm({
                   <FormField
                     control={form.control}
                     name="localConfig.arguments"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          Arguments (one per line)
-                          <ReinstallHint show={isArgumentsDirty} />
-                        </FormLabel>
-                        <FormControl>
-                          <Textarea
-                            placeholder={`/path/to/server.js\n--verbose`}
-                            className="font-mono min-h-20"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+                    render={({ field }) => {
+                      const argumentsParseResult = parseLocalConfigArguments(
+                        field.value,
+                      );
+                      return (
+                        <FormItem>
+                          <FormLabel>
+                            Arguments
+                            <ReinstallHint show={isArgumentsDirty} />
+                          </FormLabel>
+                          <FormControl>
+                            <Textarea
+                              placeholder={`-y @modelcontextprotocol/server-filesystem\n\n[\n  "-y",\n  "@modelcontextprotocol/server-filesystem"\n]`}
+                              className="font-mono min-h-28"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormDescription
+                            className={
+                              argumentsParseResult.jsonStatus === "invalid"
+                                ? "text-destructive"
+                                : undefined
+                            }
+                          >
+                            {argumentsParseResult.message}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }}
                   />
 
                   <FormField
